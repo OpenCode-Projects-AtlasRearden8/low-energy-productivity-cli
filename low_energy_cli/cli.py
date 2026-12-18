@@ -44,7 +44,7 @@ def _append_progress(entry: str):
 
 def _suggest_energy_level(description: str) -> str:
     """Heuristic: suggest energy level based on task keywords."""
-    low_words = ["email", "call", "read", "reply", "meeting"]
+    low_words = ["email", "call", "read", "reply", "meeting", "email"]
     high_words = ["code", "design", "build", "create", "implement", "debug"]
     desc_lower = description.lower()
     if any(w in desc_lower for w in high_words):
@@ -94,33 +94,75 @@ def _llm_suggest_energy(endpoint: str, description: str) -> str | None:
 
 def cmd_break_down(args):
     tasks = _load_tasks()
+    description = args.description
     task_id = str(uuid.uuid4())
+
     energy = args.energy
     source = "local"
     if energy is None:
         if args.endpoint:
-            energy = _llm_suggest_energy(args.endpoint, args.description)
+            energy = _llm_suggest_energy(args.endpoint, description)
             source = "endpoint"
             if energy is None:
-                energy = _suggest_energy_level(args.description)
+                energy = _suggest_energy_level(description)
                 source = "local fallback"
         else:
-            energy = _suggest_energy_level(args.description)
-    task = {
-        "id": task_id,
-        "description": args.description,
-        "energy_level": energy,
-        "status": "pending",
-        "created_at": datetime.now().isoformat(),
-        "energy_source": source,
-    }
-    tasks.append(task)
+            energy = _suggest_energy_level(description)
+
+    # Break the main task into 3 subtasks: low, medium, high energy steps
+    subtasks = [
+        {
+            "id": str(uuid.uuid4()),
+            "description": f"{description} — step 1 (low energy)",
+            "energy_level": "low",
+            "status": "pending",
+        },
+        {
+            "id": str(uuid.uuid4()),
+            "description": f"{description} — step 2 (medium energy)",
+            "energy_level": "medium",
+            "status": "pending",
+        },
+        {
+            "id": str(uuid.uuid4()),
+            "description": f"{description} — step 3 (high energy)",
+            "energy_level": "high",
+            "status": "pending",
+        },
+    ]
+
+    # Override subtask energies if user specified one
+    if energy in ENERGY_LEVELS:
+        for st in subtasks:
+            if st["energy_level"] == energy:
+                st["priority"] = True
+            else:
+                st["priority"] = False
+
+    tasks.extend(subtasks)
     _save_tasks(tasks)
-    _append_progress(f"break-down: {args.description} [{energy}] ({source})")
-    print(f"Task created: {args.description}")
-    print(f"  ID: {task_id}")
-    print(f"  Energy level: {energy} ({source})")
-    print(f"  Status: pending")
+    _append_progress(f"break-down: {description} → 3 steps [{energy}] ({source})")
+    print(f"Task broken down into 3 energy-level steps:")
+    for st in subtasks:
+        print(f"  [{st['energy_level']}] {st['description']}  (ID: {st['id'][:8]}...)")
+    print(f"  Energy source: {source}")
+
+
+def cmd_done(args):
+    tasks = _load_tasks()
+    task_id_prefix = args.id
+    matches = [t for t in tasks if t["id"].startswith(task_id_prefix)]
+    if len(matches) == 0:
+        print(f"Task ID {task_id_prefix} not found.", file=sys.stderr)
+        sys.exit(1)
+    if len(matches) > 1:
+        print(f"Ambiguous ID {task_id_prefix}: {len(matches)} tasks match.", file=sys.stderr)
+        sys.exit(1)
+    t = matches[0]
+    t["status"] = "done"
+    _append_progress(f"done: {t['description']} [{t['energy_level']}]")
+    _save_tasks(tasks)
+    print(f"✓ Marked done: {t['description']}")
 
 
 def cmd_timer_start(args):
@@ -143,20 +185,22 @@ def cmd_timer_start(args):
             sys.stdout.flush()
             time.sleep(1)
         sys.stdout.write("\r  TIME'S UP!      \n")
+        print("Great job staying on track!")
     except KeyboardInterrupt:
         print("\nTimer stopped.")
 
 
 def cmd_schedule(args):
     tasks = _load_tasks()
-    if not tasks:
-        print("No tasks found. Add some first with `break-down`.", file=sys.stderr)
-        sys.exit(1)
+    pending = [t for t in tasks if t.get("status") != "done"]
+    if not pending:
+        print("No pending tasks. Use `break-down` to create some.")
+        return
     order = {"low": 0, "medium": 1, "high": 2}
-    sorted_tasks = sorted(tasks, key=lambda t: order.get(t["energy_level"], 9))
+    sorted_tasks = sorted(pending, key=lambda t: order.get(t["energy_level"], 9))
     print("Energy-aware schedule (low-energy first):")
     for i, t in enumerate(sorted_tasks, 1):
-        print(f"  {i}. [{t['energy_level']}] {t['description']}")
+        print(f"  {i}. [{t['energy_level']}] {t['description']}  (ID: {t['id'][:8]}...)")
 
 
 def cmd_progress(args):
@@ -181,17 +225,23 @@ def main():
     )
     sub = parser.add_subparsers(dest="command")
 
-    bd = sub.add_parser("break-down", help="Break a task into energy-level steps")
-    bd.add_argument("description", help="Task description")
+    # break-down
+    bd = sub.add_parser("break-down", help="Break a task into 3 energy-level subtasks")
+    bd.add_argument("description", help="Task description to break down")
     bd.add_argument(
         "--energy", choices=ENERGY_LEVELS, default=None,
-        help="Energy level (low/medium/high); auto-detected if omitted",
+        help="Energy level to prioritize (low/medium/high); auto-detected if omitted",
     )
     bd.add_argument(
         "--endpoint", default=None,
         help="OpenAI-compatible endpoint URL for energy-level suggestions",
     )
 
+    # done
+    done = sub.add_parser("done", help="Mark a task as done by ID")
+    done.add_argument("id", help="Task ID (first 8 chars sufficient)")
+
+    # timer
     timer = sub.add_parser("timer", help="Body-double timer")
     timer.add_argument("action", choices=["start"], help="Start the timer")
     timer.add_argument(
@@ -199,14 +249,18 @@ def main():
         help="Duration in minutes (default: 25)",
     )
 
+    # schedule
     sch = sub.add_parser("schedule", help="Energy-aware task scheduling")
 
+    # progress
     pro = sub.add_parser("progress", help="Show progress tracking")
 
     args = parser.parse_args()
 
     if args.command == "break-down":
         cmd_break_down(args)
+    elif args.command == "done":
+        cmd_done(args)
     elif args.command == "timer":
         cmd_timer_start(args)
     elif args.command == "schedule":

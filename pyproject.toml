@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "low-energy-productivity-cli"
+version = "0.1.0"
+description = "ADHD-friendly low-energy productivity CLI"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+low-energy-productivity-cli = "low_energy_cli.cli:main"

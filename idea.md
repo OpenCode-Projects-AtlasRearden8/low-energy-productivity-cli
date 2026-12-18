@@ -1,0 +1,6 @@
+Problem: ADHD adults cannot start tasks on low-energy days because standard productivity tools assume steady executive function. Real example: Dylan, a registered nurse turned author, stares at a blank "write book chapter" task for two hours because breaking it into steps feels overwhelming, then spirals into anxiety and abandons the app entirely.
+Who: ADHD adults (diagnosed or self-identified) who struggle with task initiation and low-energy days.
+Today: They cope with anxiety, nagging partners or spouses, or abandoned productivity apps; paper to-do lists pile up guilt, and complex apps like Todoist or Notion demand energy they do not have.
+Alternatives: 1) Todoist — powerful but requires manual task breakdown, is not energy-aware, and pushes subscriptions; 2) "How to ADHD" guides and videos — excellent education but not a working daily tool you run from the terminal.
+Why this wins: A tiny local-first CLI that breaks one task into low/medium/high energy steps, runs a body-double timer, does energy-aware scheduling, tracks progress, and optionally calls a configurable OpenAI-compatible endpoint for suggestions — no API keys required, pytest-tested, MIT licensed, credit to Asdale Dynamics, LLC.
+VERDICT: BUILD
